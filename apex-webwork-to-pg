@@ -199,6 +199,48 @@ def answer_blank(var, blanks=True):
     return "[_]{" + checker + "}{" + var.get("width", "10") + "}"
 
 
+# PreTeXt's <quantity>: a <mag>, then <unit>s and <per>s, each a base with an
+# optional prefix and exp. Met first in 4.2's ladder and boat. Only the units
+# the book uses are named here, so a new one stops the converter rather than
+# printing a guess.
+UNIT_ABBREVIATIONS = {
+    "foot": "ft", "inch": "in", "mile": "mi", "meter": "m", "gram": "g",
+    "liter": "L", "second": "s", "minute": "min", "hour": "hr",
+    "pound": "lb", "newton": "N", "radian": "rad", "mileperhour": "mph",
+}
+UNIT_PREFIXES = {"kilo": "k", "centi": "c", "milli": "m"}
+
+
+def quantity_parts(el):
+    """A <quantity> as (magnitude, units, needs_math).
+
+    units reads as the book prints it, "ft/s" or "in^3/s"; needs_math is true
+    when an exponent or a non-numeric magnitude means it must be typeset.
+    """
+    mag = (el.findtext("mag") or "").strip()
+
+    def unit(u):
+        prefix = u.get("prefix")
+        if u.get("base") not in UNIT_ABBREVIATIONS or (prefix and prefix not in UNIT_PREFIXES):
+            raise ValueError(f"unexpected unit {u.attrib} in a <quantity>")
+        name = UNIT_PREFIXES.get(u.get("prefix"), "") + UNIT_ABBREVIATIONS[u.get("base")]
+        return name + (f"^{u.get('exp')}" if u.get("exp") else "")
+
+    units = " ".join(unit(u) for u in el.findall("unit"))
+    pers = [unit(p) for p in el.findall("per")]
+    if pers:
+        units += "/" + "/".join(pers)
+    needs_math = "^" in units or not re.fullmatch(r"[0-9.,]+", mag)
+    return mag, units, needs_math
+
+
+def quantity_tex(el):
+    """A <quantity> as TeX, for when it cannot be plain text."""
+    mag, units, _ = quantity_parts(el)
+    tex_units = re.sub(r"([A-Za-z]+)", r"\\text{\1}", units)
+    return f"{mag}\\,{tex_units}" if units else mag
+
+
 def inline(el, blanks=True):
     """The inline content of a <p>, <cell> or <instruction>, as PGML.
 
@@ -245,6 +287,15 @@ def inline(el, blanks=True):
         elif child.tag == "enlarge-page":
             # A print-layout hint (2.5's 41-42 direction line); nothing to say.
             pass
+        elif child.tag in ("ie", "eg"):
+            # PreTeXt's abbreviations, met first in 4.2's pulley.
+            out += {"ie": "i.e.", "eg": "e.g."}[child.tag]
+        elif child.tag == "quantity":
+            mag, units, needs_math = quantity_parts(child)
+            if needs_math:
+                out += "[`" + quantity_tex(child) + "`]"
+            else:
+                out += pgml_escape(f"{mag} {units}".strip())
         else:
             raise ValueError(f"unexpected inline <{child.tag}>")
         out += pgml_escape(child.tail or "")
@@ -288,6 +339,12 @@ def description_text(description):
             elif child.tag == "ol":
                 for i, li in enumerate(child.findall("li"), start=1):
                     out += f"${{BR}}{i}. " + flat(li)
+            elif child.tag == "quantity":
+                mag, units, needs_math = quantity_parts(child)
+                if needs_math:
+                    out += r"\(" + quantity_tex(child) + r"\)"
+                else:
+                    out += f"{mag} {units}".strip()
             else:
                 raise ValueError(f"unexpected <{child.tag}> in an image description")
             out += child.tail or ""
