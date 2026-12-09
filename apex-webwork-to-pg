@@ -195,6 +195,12 @@ def answer_blank(var, blanks=True):
         return '[@ explanation_box(message => "Show your work.") @]*'
     if var.get("form"):
         raise ValueError(f"unsupported <var form=\"{var.get('form')}\">")
+    if not (var.get("width") or var.get("evaluator")):
+        # PreTeXt draws a blank only for a <var> with a width (or a form): a
+        # bare one prints its value. 4.3's 3-6 ("two numbers that have a sum of
+        # <var name="$sum"/>") are the first met; they became blanks graded
+        # with the given number, until this.
+        return "[`[" + var.get("name") + "]`]"
     checker = var.get("evaluator") or var.get("name")
     return "[_]{" + checker + "}{" + var.get("width", "10") + "}"
 
