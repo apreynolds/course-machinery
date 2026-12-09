@@ -536,8 +536,16 @@ def macros_for(code, images):
         ("parserFunction", "parserFunction.pl"),
         # 2.6's 6, 12, 20 and 21: a root a student can type, "root(3, x)".
         ("parser::Root", "parserRoot.pl"),
+        # 4.2 and 4.3: a rate or a length is answered with its unit, "3 ft/s".
+        ("NumberWithUnits", "parserNumberWithUnits.pl"),
     ]
     macros += [file for word, file in needs if word in code]
+    # Named contexts, found by the call rather than the word, since
+    # NumberWithUnits contains "Units": 4.2's cone and 4.3's pens use
+    # Context("Units"), 4.3's power lines Context("Currency").
+    for name in ("Units", "Currency"):
+        if re.search(rf"""Context\(\s*["']{name}["']""", code):
+            macros.append(f"context{name}.pl")
     if images.perl:
         macros.append("PGlateximage.pl")
     return macros + ["PGcourse.pl"]
