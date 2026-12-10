@@ -39,15 +39,17 @@
 # the pool name — they are what tells you which question belongs where.
 # ---------------------------------------------------------------------------
 #
-# MULTIPLE CHOICE (added 2026-12-10, for the MATH3503 final; UNTESTED in D2L
-# as of that date). A member whose statement has a `choices' list becomes an
+# MULTIPLE CHOICE (added 2026-12-10, for the MATH3503 final; tested in D2L the
+# same day). A member whose statement has a `choices' list becomes an
 # MC question instead of WR. Its options cannot carry mathematics either, so
 # the image shows the stem AND the lettered options, and the D2L options are
 # just the letters A, B, C, ...; the key is the \choice[correct] in the
 # problem file, so it is stated in exactly one place. Exactly one correct
 # choice is required: select-all-that-apply is refused rather than guessed.
 # Because the letters must match the picture, "Randomize answers" has to be
-# OFF on every such question in D2L.
+# OFF on every such question in D2L. Tested 2026-12-10: the Option rows
+# arrive as options A, B, C, D with the key at 100%, "Randomize answers"
+# is OFF by default on import, and D2L adds no numbering of its own.
 #
 # SUBPOOLS. One pool file can feed several D2L pools: a line
 #
