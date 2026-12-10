@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #
 # build-d2l-import.py — build a D2L question import from pool .tex files
-# Usage: build-d2l-import.py [-o DIR] [--note TEXT] POOL.tex ...
+# Usage: build-d2l-import.py [-o DIR] [--note TEXT] [--mc-note TEXT] POOL.tex ...
 #
 # Reads the pool files that already define a quiz — their \importproblem lines
 # say which problems are in which pool, and their points= says what each is
@@ -38,6 +38,25 @@
 # section is built by hand in the quiz editor. That is why Title and ID carry
 # the pool name — they are what tells you which question belongs where.
 # ---------------------------------------------------------------------------
+#
+# MULTIPLE CHOICE (added 2026-12-10, for the MATH3503 final; UNTESTED in D2L
+# as of that date). A member whose statement has a `choices' list becomes an
+# MC question instead of WR. Its options cannot carry mathematics either, so
+# the image shows the stem AND the lettered options, and the D2L options are
+# just the letters A, B, C, ...; the key is the \choice[correct] in the
+# problem file, so it is stated in exactly one place. Exactly one correct
+# choice is required: select-all-that-apply is refused rather than guessed.
+# Because the letters must match the picture, "Randomize answers" has to be
+# OFF on every such question in D2L.
+#
+# SUBPOOLS. One pool file can feed several D2L pools: a line
+#
+#     %! d2l-subpool: Q6a form of a particular solution
+#
+# puts every \importproblem AFTER it into pool `Q6a', named by the rest of the
+# line, until the next such line. The MATH3503 final uses this so that its
+# six one-point MC parts review as one PDF. Lines before the first subpool
+# (or a file with none) belong to the file's own `d2l-pool'.
 
 import argparse
 import csv
@@ -53,11 +72,19 @@ DEFAULT_NOTE = ("(NOTE: submit a photo or scan of your handwritten work to "
                 "Crowdmark; check your email for instructions. You do not "
                 "need to enter your answer here.)")
 
+# The note under a multiple-choice image. D2L's options are bare letters, so
+# say what they refer to. --mc-note overrides it.
+DEFAULT_MC_NOTE = ("(Choose the letter of the correct option shown in the "
+                   "question above.)")
+
 # `%! key: value' magic comments, the same idiom build-pdfs uses for `%! views:'.
 MAGIC = re.compile(r"^%!\s*([a-z0-9-]+)\s*:\s*(.*?)\s*$", re.M)
 
 # \importproblem[OPTS]{DIR}{FILE} -- OPTS optional.
 IMPORT = re.compile(r"\\importproblem\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}\s*\{([^}]*)\}")
+
+# `%! d2l-subpool: ID optional name' -- see SUBPOOLS above.
+SUBPOOL = re.compile(r"^%!\s*d2l-subpool\s*:\s*(\S+)\s*(.*?)\s*$", re.M)
 
 # A braced value in a ProblemMeta block, one key per line by convention.
 META_NAME = re.compile(r"^\s*name\s*=\s*\{(.*?)\}\s*,?\s*$", re.M)
@@ -68,8 +95,18 @@ def parse_pool(path):
     text = path.read_text(encoding="utf-8")
     magic = {k: v for k, v in MAGIC.findall(text)}
 
+    # Subpool boundaries by position, so each import can be given the subpool
+    # whose line most recently precedes it.
+    subpools = [(m.start(), m.group(1), m.group(2))
+                for m in SUBPOOL.finditer(text)]
+
     members = []
-    for opts, dirpart, filepart in IMPORT.findall(text):
+    for imp in IMPORT.finditer(text):
+        opts, dirpart, filepart = imp.groups()
+        subpool = None
+        for pos, sub_id, sub_name in subpools:
+            if pos < imp.start():
+                subpool = (sub_id, sub_name)
         # The import directory is relative to the pool file, exactly as LaTeX
         # resolves it, so the same string works for us and for the compiler.
         problem = (path.parent / dirpart / filepart).resolve()
@@ -80,7 +117,8 @@ def parse_pool(path):
         m = re.search(r"points\s*=\s*([0-9]+)", opts or "")
         if m:
             points = m.group(1)
-        members.append({"path": problem, "points": points})
+        members.append({"path": problem, "points": points,
+                        "subpool": subpool})
 
     if not members:
         sys.exit(f"build-d2l-import: {path.name} has no \\importproblem lines")
@@ -122,6 +160,55 @@ def strip_solutions(body):
         i = j
 
 
+def braced(text, i):
+    """The contents of the {...} group opening at text[i], and the index after.
+
+    Option text is mathematics, full of nested braces, so a regex cannot find
+    where it ends; count instead.
+    """
+    if i >= len(text) or text[i] != "{":
+        return None, i
+    depth = 0
+    for j in range(i, len(text)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i + 1:j], j + 1
+    return None, i
+
+
+def strip_choices(body):
+    """The body with its choices list (if any) removed."""
+    return re.sub(r"\\begin\{choices\}.*?\\end\{choices\}", "", body, flags=re.S)
+
+
+def parse_choices(problem):
+    """A problem's MC options as [(is_correct, latex)], or None if it has none.
+
+    Reads \\choice[...]{...} and \\graphchoice[...]{FILE} inside the statement's
+    choices list; any bracket marks the key, as in Exercises.sty.
+    """
+    text = problem.read_text(encoding="utf-8")
+    m = re.search(r"\\begin\{choices\}(?:\[[^\]]*\])?(.*?)\\end\{choices\}",
+                  strip_solutions(text), re.S)
+    if not m:
+        return None
+    body, out = m.group(1), []
+    for c in re.finditer(r"\\(?:graph)?choice\s*(\[[^\]]*\])?\s*", body):
+        content, _ = braced(body, c.end())
+        if content is None:
+            sys.exit(f"build-d2l-import: cannot read a \\choice in "
+                     f"{problem.name}")
+        out.append((c.group(1) is not None, " ".join(content.split())))
+    keys = sum(1 for ok, _ in out if ok)
+    if keys != 1:
+        sys.exit(f"build-d2l-import: {problem.name} marks {keys} choices "
+                 f"correct; a D2L MC question needs exactly one")
+    return out
+
+
 def tidy_math(s):
     """Normalise whitespace, and drop trailing sentence punctuation.
 
@@ -142,7 +229,7 @@ def question_blocks(problem):
     m = re.search(r"\\begin\{problem\}(.*)\\end\{problem\}", text, re.S)
     if not m:
         return []
-    body = strip_solutions(m.group(1))
+    body = strip_choices(strip_solutions(m.group(1)))
 
     # Structural markup that carries no words. \qpart becomes a break so the
     # parts of a multi-part question stay on separate lines.
@@ -180,7 +267,7 @@ def question_blocks(problem):
     return tidy
 
 
-def build(pools, outdir, note):
+def build(pools, outdir, note, mc_note):
     quiz = course = None
     questions = []
 
@@ -188,19 +275,30 @@ def build(pools, outdir, note):
         magic, members = parse_pool(pool_path)
         course = magic.get("d2l-course", course)
         quiz = magic.get("d2l-quiz", quiz)
-        pool = magic.get("d2l-pool") or pool_path.stem
-        pool_name = magic.get("d2l-pool-name", "")
+        file_pool = magic.get("d2l-pool") or pool_path.stem
+        file_pool_name = magic.get("d2l-pool-name", "")
 
-        for n, member in enumerate(members, start=1):
+        # Members are numbered within their own D2L pool, so a subpool's
+        # first member is -1 whatever came before it in the file.
+        counts = {}
+        for member in members:
+            if member["subpool"]:
+                pool, pool_name = member["subpool"]
+            else:
+                pool, pool_name = file_pool, file_pool_name
+            counts[pool] = n = counts.get(pool, 0) + 1
             slug = member["path"].stem
             label = problem_label(member["path"])
             pretty = f"{pool} pool ({pool_name})" if pool_name else f"{pool} pool"
+            choices = parse_choices(member["path"])
             questions.append({
                 "id": f"{course}-{quiz}-{pool}-{n}",
                 "title": f"{quiz} Quiz - {pretty} - {label}",
                 "points": member["points"] or "1",
                 "image": f"images/{slug}.png",
                 "blocks": question_blocks(member["path"]),
+                "choices": choices,
+                "note": mc_note if choices else note,
                 "label": label,
                 "pretty": pretty,
             })
@@ -210,8 +308,8 @@ def build(pools, outdir, note):
                  "and `%! d2l-quiz:' magic comments")
 
     outdir.mkdir(parents=True, exist_ok=True)
-    return (write_csv(outdir / f"{quiz}-questions.csv", questions, note),
-            write_paste_sheet(outdir / f"{quiz}-paste-sheet.md", questions, note))
+    return (write_csv(outdir / f"{quiz}-questions.csv", questions),
+            write_paste_sheet(outdir / f"{quiz}-paste-sheet.md", questions))
 
 
 CSV_HEADER = [
@@ -231,10 +329,13 @@ CSV_HEADER = [
     "// This creates the questions; it does NOT create the pool. Build the",
     "// random section in the quiz editor -- the Title of each question says",
     "// which pool it belongs to.",
+    "//",
+    "// MC questions: the options are bare letters matching the image, so",
+    "// switch OFF 'Randomize answers' on each one after importing.",
 ]
 
 
-def write_csv(dest, questions, note):
+def write_csv(dest, questions):
     # Plain utf-8, NO BOM. The instructions say "CSV UTF-8", which in Excel
     # means a BOM -- but D2L's own sample file has none, and a BOM makes the
     # first field read as an unrecognised key rather than a comment.
@@ -245,12 +346,18 @@ def write_csv(dest, questions, note):
         for q in questions:
             w.writerow(["//", "", "", "", ""])
             w.writerow([f"// {q['title']}", "", "", "", ""])
-            w.writerow(["NewQuestion", "WR", "", "", ""])
+            kind = "MC" if q["choices"] else "WR"
+            w.writerow(["NewQuestion", kind, "", "", ""])
             w.writerow(["ID", q["id"], "", "", ""])
             w.writerow(["Title", q["title"], "", "", ""])
-            w.writerow(["QuestionText", note, "", "", ""])
+            w.writerow(["QuestionText", q["note"], "", "", ""])
             w.writerow(["Points", q["points"], "", "", ""])
             w.writerow(["Image", q["image"], "", "", ""])
+            # Option, weight (percent), text, HTML flag, feedback -- the layout
+            # of D2L's sample import file. The text is the bare letter.
+            for k, (correct, _) in enumerate(q["choices"] or []):
+                w.writerow(["Option", "100" if correct else "0",
+                            chr(ord("A") + k), "", ""])
     return dest
 
 
@@ -263,9 +370,11 @@ selectable, reflowing and readable by a screen reader, which an image is not.
 Each equation is LaTeX. Put the cursor where it belongs, open
 **Equation → LaTeX**, and paste. `⟦…⟧` marks where an insert goes.
 
-Set each question to **Written Response**. Nothing is auto-graded and no answer
-is expected in D2L — the note below each question says so, and the worked
-solution arrives through the upload instead.
+Set each question to the type its header line gives. A **Written Response**
+question is not auto-graded and no answer is expected in D2L — the note below
+it says so, and the worked solution arrives through the upload instead. A
+**Multiple Choice** question is auto-graded: its options are listed with the
+key marked, and **Randomize answers** must stay off so they keep their letters.
 
 Neither route creates a pool, so build the random sections in the quiz editor.
 
@@ -289,11 +398,13 @@ def join_line(parts):
     return line
 
 
-def write_paste_sheet(dest, questions, note):
+def write_paste_sheet(dest, questions):
     out = [PASTE_HEADER.format(quiz=questions[0]["title"].split()[0])]
     for q in questions:
+        kind = "Multiple Choice" if q["choices"] else "Written Response"
         out.append(f"\n## {q['title']}\n\n")
-        out.append(f"`{q['id']}` · Written Response · {q['points']} points\n\n")
+        unit = "point" if q["points"] == "1" else "points"
+        out.append(f"`{q['id']}` · {kind} · {q['points']} {unit}\n\n")
         line = []
         for kind, content in q["blocks"]:
             if kind == "text":
@@ -308,7 +419,13 @@ def write_paste_sheet(dest, questions, note):
                     out.append(f"> ⟦{content}⟧   ← display equation\n>\n")
         if line:
             out.append("> " + join_line(line) + "\n>\n")
-        out.append(f"\n> _{note}_\n")
+        # Each option is its own line: the letter, then the option as LaTeX
+        # with its $...$ delimiters kept, since an option may mix words and
+        # mathematics.
+        for k, (correct, latex) in enumerate(q["choices"] or []):
+            key = "   ← **correct**" if correct else ""
+            out.append(f"> **{chr(ord('A') + k)}** `{latex}`{key}\n>\n")
+        out.append(f"\n> _{q['note']}_\n")
         out.append("\nEquations to paste, in order:\n\n```\n")
         out.extend(c + "\n" for k, c in q["blocks"] if k in ("math", "display"))
         out.append("```\n")
@@ -328,7 +445,9 @@ def main():
     ap.add_argument("-o", "--out", type=pathlib.Path, default=None,
                     help="where to write (default: beside the first pool file)")
     ap.add_argument("--note", default=DEFAULT_NOTE,
-                    help="the text shown under every question image")
+                    help="the text shown under every written-response image")
+    ap.add_argument("--mc-note", default=DEFAULT_MC_NOTE,
+                    help="the text shown under every multiple-choice image")
     args = ap.parse_args()
 
     for p in args.pools:
@@ -336,7 +455,7 @@ def main():
             sys.exit(f"build-d2l-import: no such file: {p}")
 
     outdir = args.out or args.pools[0].parent
-    for dest in build(args.pools, outdir, args.note):
+    for dest in build(args.pools, outdir, args.note, args.mc_note):
         print(f"wrote {dest}")
 
     # The CSV's Image lines are only as good as the pictures beside them, and
