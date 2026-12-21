@@ -197,6 +197,7 @@ def find_mirror_dir():
 #   General/exported-classlists/   the registrar's exports
 #   General/student-records-that-we-maintain/sac-students.xlsx
 #                                  who writes at the SAC
+#   (General is the shared_folder setting's default; see below)
 #   Tests/ADMIN/                   everything test-admin produces
 #
 # NEITHER FALLS BACK TO A LOCAL COPY, and for the same reason: a stale local file
@@ -220,6 +221,12 @@ def find_mirror_dir():
 #                   the registrar's exports, whose file names carry it
 #   team_dir        the Team's OneDrive folder, written relative to your home
 #                   directory; it is named for the course and the term
+#   shared_folder   OPTIONAL: the folder inside team_dir that holds the class
+#                   lists, the student records and the exports. Defaults to
+#                   General, the channel they sat in in math1003's Team. Give it
+#                   an empty value when team_dir is already that folder -- as in
+#                   math1013, where team_dir is an instructors-only private
+#                   channel and a General inside it would mean nothing.
 #
 # They were constants in these scripts while the scripts belonged to one
 # course. Now that the scripts are shared, a constant here would be wrong for
@@ -270,7 +277,8 @@ def read_admin_settings():
 SETTINGS = read_admin_settings()
 COURSE_NUMBER = SETTINGS["course_number"]
 TEAM_DIR = Path.home() / SETTINGS["team_dir"]
-SHARED_DIR = TEAM_DIR / "General"
+# An empty shared_folder gives TEAM_DIR itself: joining "" adds nothing.
+SHARED_DIR = TEAM_DIR / SETTINGS.get("shared_folder", "General")
 DEFAULT_ROSTER_DIR = SHARED_DIR / "exported-classlists"
 RECORDS_DIR = SHARED_DIR / "student-records-that-we-maintain"
 SAC_STUDENTS_XLSX = RECORDS_DIR / "sac-students.xlsx"
