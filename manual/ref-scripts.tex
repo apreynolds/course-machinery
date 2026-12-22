@@ -255,7 +255,7 @@ It finds the course by walking up from its own location to the first directory t
 
 \begin{center}
 \begin{tabularx}{\linewidth}{@{}l Y@{}}
-\file{admin-settings.csv} & columns \texttt{setting}, \texttt{value}: \texttt{course\_number}, and \texttt{team\_dir}, the team's shared folder relative to the home directory. An optional \texttt{shared\_folder} names the folder inside it that holds the class lists and student records; it defaults to \file{General}, and an empty value means \texttt{team\_dir} itself.\\
+\file{admin-settings.csv} & columns \texttt{setting}, \texttt{value}: \texttt{course\_number}, and \texttt{team\_dir}, the team's shared folder relative to the home directory. Optional rows name the folders inside it, each relative to \texttt{team\_dir}: \texttt{roster\_folder} (class lists), \texttt{records\_folder} (\file{sac-students.xlsx}, \file{TAs-and-other-staff.csv}, \file{grades-thus-far.xlsx}), \texttt{d2l\_grades\_folder} and \texttt{crowdmark\_folder}. A row left out or empty gets math1003's folder: \file{General/exported-classlists}, \file{General/student-records-that-we-maintain}, \file{General/grades-exported-from-d2l} and \file{General/crowdmark-exports}.\\
 \file{course-sections.csv} & one row per section: its enrolment, day, room, instructor and TA.\\
 \file{print-job.csv} & the print order's fixed answers and policy numbers.\\
 \file{calendar-dates.csv} & optional; supplies the test dates.\\
@@ -335,7 +335,7 @@ It writes nothing.
 .course-machinery/admin/crowdmark-no-zero --dir DIR [FILE]
 \end{manexsource}
 
-\texttt{FILE} is a csv in \file{crowdmark-exports}, in the Team's shared folder (\texttt{shared\_folder} above), and without one the script reads the most recently changed csv there.
+\texttt{FILE} is a csv in \file{crowdmark-exports}, in the Team (\texttt{crowdmark\_folder} above), and without one the script reads the most recently changed csv there.
 It needs the columns \texttt{Crowdmark ID} and \texttt{Name}, and it treats every column named \texttt{Q} and a number as a question.
 \texttt{Crowdmark ID} is the booklet number, and it prints under the heading \texttt{Book}.
 The \texttt{Lowest} column gives the number of the question with the fewest raw points, or the first of them if several tie.

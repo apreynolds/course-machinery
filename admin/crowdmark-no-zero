@@ -27,10 +27,10 @@ import sys
 from pathlib import Path
 
 # A plain sibling import; courseadmin.py explains why this needs no path setup.
-# It also supplies SHARED_DIR, built from course-info/admin-settings.csv.
-from courseadmin import SHARED_DIR
+# It also supplies CROWDMARK_DIR, built from course-info/admin-settings.csv.
+from courseadmin import CROWDMARK_DIR
 
-EXPORTS_DIR = SHARED_DIR / "crowdmark-exports"
+EXPORTS_DIR = CROWDMARK_DIR
 
 # The columns this script prints or uses, besides the questions themselves.
 # Crowdmark ID is the booklet number, so it prints under the heading Book.
