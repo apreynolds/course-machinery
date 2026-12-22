@@ -800,6 +800,7 @@ def same_person(display_name, fold_last, fold_first):
 # REGISTERING WITH THE SAC IS NOT WRITING THERE. Some students who register keep
 # writing tests in their own tutorial room and use the SAC only for the final
 # exam. That is the whole reason sac-students.xlsx has a `writes-at-sac' column
+# (math1013's workbook heads it CONFIRMED; either name is read, see below)
 # rather than being a bare list of names: presence in the file says nothing about
 # where a booklet has to be.
 #
@@ -827,7 +828,12 @@ SAC_NO = {"no", "n", "false", "0"}
 # would put a warning on every row that is honestly answered "not yet".
 SAC_UNKNOWN = {"unknown", "?", "tbd", "not yet"}
 
-SAC_COLUMNS = ("last", "first", "section", "writes-at-sac")
+SAC_COLUMNS = ("last", "first", "section")
+# The yes/no/unknown column, under any of these headers (folded, as all the
+# headers are). math1003 calls it writes-at-sac; math1013 calls it CONFIRMED,
+# with a note to instructors that "yes" means the student HAS written a test
+# at the SAC -- the same meaning, so the same rules apply.
+SAC_WHERE_HEADERS = ("writes-at-sac", "confirmed")
 
 # The student-ID column is optional, because test-admin has no use for it and a
 # row can be added before anyone knows the number. student-record joins on it.
@@ -935,12 +941,15 @@ def read_sac_students(sections):
             for index, name in enumerate(header)
             if name is not None
         }
-        missing = set(SAC_COLUMNS) - set(column)
+        where_header = next((name for name in SAC_WHERE_HEADERS if name in column), None)
+        missing = sorted(set(SAC_COLUMNS) - set(column))
+        if where_header is None:
+            missing.append(" or ".join(SAC_WHERE_HEADERS))
         if missing:
             warn(
                 f"{SAC_STUDENTS_XLSX.name} is missing column(s) "
-                f"{', '.join(sorted(missing))}; it needs "
-                f"{', '.join(SAC_COLUMNS)}. Falling back to the ballpark."
+                f"{', '.join(missing)}; it needs {', '.join(SAC_COLUMNS)}, and "
+                f"{' or '.join(SAC_WHERE_HEADERS)}. Falling back to the ballpark."
             )
             return {}, {}, False, []
 
@@ -981,7 +990,7 @@ def read_sac_students(sections):
                 continue
             seen[key] = number
 
-            state = field(row, "writes-at-sac").casefold()
+            state = field(row, where_header).casefold()
             if state in SAC_YES:
                 where = "yes"
             elif state in SAC_NO:
@@ -990,7 +999,7 @@ def read_sac_students(sections):
                 where = "unknown"
             else:
                 warn(
-                    f"{SAC_STUDENTS_XLSX.name} row {number}: writes-at-sac is "
+                    f"{SAC_STUDENTS_XLSX.name} row {number}: {where_header} is "
                     f"{state!r}, which is neither yes nor no. Treating it as "
                     f"not yet known, which orders a booklet in both places."
                 )
