@@ -197,8 +197,10 @@ def find_mirror_dir():
 #   General/exported-classlists/   the registrar's exports
 #   General/student-records-that-we-maintain/sac-students.xlsx
 #                                  who writes at the SAC
-#   (General is the shared_folder setting's default; see below)
 #   Tests/ADMIN/                   everything test-admin produces
+#
+# Those are math1003's folder names, and the defaults; a course whose Team is
+# laid out differently names its own in admin-settings.csv (see below).
 #
 # NEITHER FALLS BACK TO A LOCAL COPY, and for the same reason: a stale local file
 # quietly standing in for the shared one is the exact failure a shared folder
@@ -221,12 +223,20 @@ def find_mirror_dir():
 #                   the registrar's exports, whose file names carry it
 #   team_dir        the Team's OneDrive folder, written relative to your home
 #                   directory; it is named for the course and the term
-#   shared_folder   OPTIONAL: the folder inside team_dir that holds the class
-#                   lists, the student records and the exports. Defaults to
-#                   General, the channel they sat in in math1003's Team. Give it
-#                   an empty value when team_dir is already that folder -- as in
-#                   math1013, where team_dir is an instructors-only private
-#                   channel and a General inside it would mean nothing.
+#
+# OPTIONAL, one per folder the scripts read, each written relative to team_dir.
+# Leave a row out to get math1003's folder, shown after the name:
+#
+#   roster_folder      General/exported-classlists
+#                      the class lists exported from the registrar's system
+#   records_folder     General/student-records-that-we-maintain
+#                      sac-students.xlsx and TAs-and-other-staff.csv, read;
+#                      grades-thus-far.xlsx, written
+#   d2l_grades_folder  General/grades-exported-from-d2l
+#   crowdmark_folder   General/crowdmark-exports
+#
+# One setting per folder, not one parent folder, because Teams differ in how
+# they nest them: math1013 keeps all four inside a records folder.
 #
 # They were constants in these scripts while the scripts belonged to one
 # course. Now that the scripts are shared, a constant here would be wrong for
@@ -277,14 +287,24 @@ def read_admin_settings():
 SETTINGS = read_admin_settings()
 COURSE_NUMBER = SETTINGS["course_number"]
 TEAM_DIR = Path.home() / SETTINGS["team_dir"]
-# An empty shared_folder gives TEAM_DIR itself: joining "" adds nothing.
-SHARED_DIR = TEAM_DIR / SETTINGS.get("shared_folder", "General")
-DEFAULT_ROSTER_DIR = SHARED_DIR / "exported-classlists"
-RECORDS_DIR = SHARED_DIR / "student-records-that-we-maintain"
+
+
+def team_folder(setting, default):
+    """A folder inside the Team: the setting's value if given, else default.
+
+    `or' rather than a .get() default, so a row that is present but empty
+    also falls back, instead of meaning team_dir itself by accident.
+    """
+    return TEAM_DIR / (SETTINGS.get(setting) or default)
+
+
+DEFAULT_ROSTER_DIR = team_folder("roster_folder", "General/exported-classlists")
+RECORDS_DIR = team_folder("records_folder", "General/student-records-that-we-maintain")
 SAC_STUDENTS_XLSX = RECORDS_DIR / "sac-students.xlsx"
 STAFF_CSV = RECORDS_DIR / "TAs-and-other-staff.csv"
 GRADES_SPREADSHEET = RECORDS_DIR / "grades-thus-far.xlsx"
-GRADES_DIR = SHARED_DIR / "grades-exported-from-d2l"
+GRADES_DIR = team_folder("d2l_grades_folder", "General/grades-exported-from-d2l")
+CROWDMARK_DIR = team_folder("crowdmark_folder", "General/crowdmark-exports")
 
 # Where the finished paperwork goes: the Team's Tests/ADMIN, beside the tests
 # themselves. The attendance-sheet PDF and the test's workbook land here
@@ -294,7 +314,7 @@ OUTPUT_DIR = TEAM_DIR / "Tests" / "ADMIN"
 
 # The file the workbook replaced. Not read -- only noticed, so that a leftover
 # copy cannot quietly look like the live list. See read_sac_students.
-SAC_STUDENTS_RETIRED_CSV = SHARED_DIR / "sac-students.csv"
+SAC_STUDENTS_RETIRED_CSV = RECORDS_DIR.parent / "sac-students.csv"
 # ---------------------------------------------------------------------------
 
 PRINT_JOB_CSV = (DATA_DIR or SCRIPT_DIR) / "print-job.csv"
