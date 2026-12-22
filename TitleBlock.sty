@@ -1,8 +1,8 @@
 \NeedsTeXFormat{LaTeX2e}
 \ProvidesPackage{TitleBlock}[2026/07/15 Shared title block for course documents]
 
-% \subtitle + \maketitle, shared by LectureNotes.cls and CourseDocument.cls.
-% The structure -- title / subtitle / "Updated <date>" -- lives here, once;
+% \subtitle, \author + \maketitle, shared by LectureNotes.cls and CourseDocument.cls.
+% The structure -- title / subtitle / author / "Updated <date>" -- lives here, once;
 % everything the two classes want done differently (colour, a timestamp, an
 % instructor marker) is a hook below, defaulting to plain.
 %
@@ -35,6 +35,13 @@
 \newcommand*{\subtitle}[1]{\gdef\@subtitle{#1}}
 \newcommand*{\@subtitle}{}
 
+% \author{Name, role}: an optional line under the subtitle, for a document
+% written in the first person, whose "I" needs a name (the notes for
+% instructors). Empty by default, and an empty author prints nothing -- unlike
+% the kernel's \author, whose default is a "No \author given" warning.
+\renewcommand*{\author}[1]{\gdef\@author{#1}}
+\gdef\@author{}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % PER-CLASS HOOKS
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -55,6 +62,7 @@
   \par{\huge\bfseries\sffamily\TitleColor\@title}%
   \vspace{0.5em}%
   \par{\Large\sffamily\@subtitle}%
+  \ifx\@author\@empty\else\par{\large\sffamily\@author}\fi
   \par{\small\itshape Updated \@date\TitleStamp\TitleMarker}%
   \vspace{0.5em}%
 }
