@@ -219,6 +219,14 @@ Implementation notes, so they need not be re-derived:
   a standing note to change one and check the other). Design around it rather
   than discovering it.
 
+**`student-record` could read the deferred-exam list.**
+In 26f, `deferred-exams.xlsx` was kept by hand in the Team's `student-records-that-we-maintain`, and no script reads it.
+So `--class` names everyone with no exam mark under "No letter yet", and telling a deferred exam from a no-show means comparing the two lists by eye.
+Reading the file would let it label each of those students as deferred or not.
+Separately, the mark so far counts a blank exam as 0 once half the class has exam marks, which `--d2l-import` and the colleagues' spreadsheet both use; a deferred exam should probably be left out there instead, as an exempt test is.
+Not settled: what columns the file should have, and whether to match on student ID alone, as opposed to falling back to the name as the SAC list does.
+Trigger: the next term's final exam.
+
 ---
 
 ## Larger, not scheduled
