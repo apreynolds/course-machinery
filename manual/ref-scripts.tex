@@ -338,7 +338,10 @@ It writes nothing.
 \begin{manexsource}
 .course-machinery/admin/crowdmark-no-zero [FILE]
 .course-machinery/admin/crowdmark-no-zero --dir DIR [FILE]
+.course-machinery/admin/crowdmark-no-zero --one-of 8,9 --one-of 10,11 [FILE]
 \end{manexsource}
+
+With \texttt{-{}-one-of}, given once per group of questions, it lists instead the students with a score above 0 on more than one question of a group.
 
 \texttt{FILE} is a csv in \file{crowdmark-exports}, in the Team's shared folder (\texttt{shared\_folder} above), and without one the script reads the most recently changed csv there.
 It needs the columns \texttt{Crowdmark ID} and \texttt{Name}, and it treats every column named \texttt{Q} and a number as a question.
