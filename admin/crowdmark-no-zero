@@ -3,6 +3,9 @@
 # Usage: crowdmark-no-zero [FILE]    FILE is a csv in the Team's crowdmark-exports
 #                                    (default: the most recently changed one)
 #        crowdmark-no-zero --dir DIR [FILE]    look in DIR instead of that folder
+#        crowdmark-no-zero --one-of 8,9 --one-of 10,11 [FILE]
+#                                    list instead the students with marks on more
+#                                    than one question of a group
 #
 # WHY. Students answer all but one of the long questions and say clearly which one
 # they do not want marked, and the grader gives that question a 0. A student with
@@ -17,6 +20,12 @@
 #     They are left off the list and only counted.
 #   - some questions blank: on the list, because no 0 was entered. So a run before
 #     marking is finished lists extra students, and nothing in the row says so.
+#
+# WITH --one-of, for an exam that says "answer ONE of Q8 and Q9". Give the option
+# once per group. A student is listed if two or more questions of any one group
+# have a score above 0, and zeros anywhere else make no difference. A blank is not
+# a score, so a student with a blank in a group may be listed later, once it is
+# marked; the summary counts them.
 #
 # IT WRITES NOTHING, and prints names and grades only to the terminal.
 
@@ -122,6 +131,82 @@ def read_export(path):
     return questions, rows
 
 
+def parse_group(text):
+    """Turn what follows --one-of into question names: "8,9" gives ["Q8", "Q9"].
+
+    argparse calls this, and shows the message of an ArgumentTypeError to the user.
+    """
+    group = []
+    for part in text.split(","):
+        number = part.strip().upper().removeprefix("Q")
+        if not number.isdecimal():
+            raise argparse.ArgumentTypeError(
+                f"{text!r} should be question numbers with commas, such as 8,9"
+            )
+        group.append(f"Q{int(number)}")
+    if len(group) < 2 or len(set(group)) < len(group):
+        raise argparse.ArgumentTypeError(f"{text!r} needs at least two different questions")
+    return group
+
+
+def check_groups(groups, questions, path):
+    """Stop if a group names a question the export lacks, or two groups share one."""
+    named = [question for group in groups for question in group]
+    absent = [question for question in named if question not in questions]
+    if absent:
+        stop(f"{path.name} has no {', '.join(absent)}. It has: {', '.join(questions)}")
+    if len(set(named)) < len(named):
+        stop("the same question is in two --one-of groups")
+
+
+def scored_above_zero(row, group):
+    """The questions of a group that have a score above 0, in the group's order."""
+    scored = []
+    for question in group:
+        try:
+            if float(row[question]) > 0:
+                scored.append(question)
+        except (TypeError, ValueError):
+            # A blank, text, or a short row: not a score.
+            continue
+    return scored
+
+
+def report_groups(path, questions, rows, groups):
+    """List the students with marks on more than one question of any group."""
+    check_groups(groups, questions, path)
+
+    not_scored = 0   # every question blank
+    with_blank = 0   # not listed, but a group has a blank, so not settled
+    table = []
+    for row in rows:
+        if not any((row[question] or "").strip() for question in questions):
+            not_scored += 1
+            continue
+
+        # One piece of text per group that has too many marks: "Q8=5 Q9=2".
+        extra = []
+        for group in groups:
+            scored = scored_above_zero(row, group)
+            if len(scored) > 1:
+                extra.append(" ".join(f"{q}={row[q].strip()}" for q in scored))
+
+        if extra:
+            table.append([row["Crowdmark ID"], ", ".join(extra), row["Name"]])
+        elif any(not (row[q] or "").strip() for group in groups for q in group):
+            with_blank += 1
+
+    print(path.name)
+    print("One of: " + "; ".join(", ".join(group) for group in groups))
+    print(f"{len(rows)} students: {len(table)} with more than one marked in a group, "
+          f"{not_scored} with no scores at all")
+    if with_blank:
+        print(f"{with_blank} more have a blank in a group, so check again once marking is finished")
+    if table:
+        print()
+        print_table(["Book", "Marked", "Name"], table)
+
+
 def print_table(headers, rows):
     """Print rows in columns, each as wide as its widest entry."""
     widths = [
@@ -149,10 +234,21 @@ def main():
         default=EXPORTS_DIR,
         help="the exports folder (default: crowdmark-exports in the Team's shared folder)",
     )
+    parser.add_argument(
+        "--one-of",
+        type=parse_group,
+        action="append",  # each use adds another group to a list
+        metavar="8,9",
+        help="questions of which only one should be marked; repeat for each group",
+    )
     args = parser.parse_args()
 
     path = choose_csv(args.file, args.dir)
     questions, rows = read_export(path)
+
+    if args.one_of:
+        report_groups(path, questions, rows, args.one_of)
+        return
 
     # Sort every row into one of three groups.
     not_scored = 0  # every question blank
