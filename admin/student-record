@@ -1218,6 +1218,78 @@ def statistic_row(stats):
     return text + (f" exempt={stats['exempt']}" if stats["exempt"] else "")
 
 
+def print_letters(course, standings, letters):
+    """The distribution of final letter grades, and who gets a second look.
+
+    Only students with every part of their mark in are given a letter; the rest are
+    named, because what a missing exam means is for a person to decide.
+    """
+    if not letters:
+        return
+    final = [(r, s) for r, s in standings if gradebook.is_final(s)]
+    waiting = [r for r, s in standings if not gradebook.is_final(s)]
+    if not final:
+        print(paint("Letter grades", "heading"))
+        print(paint("  none yet: nobody has every part of their mark, the exam included\n", "dim"))
+        return
+
+    before = {entry["letter"]: 0 for entry in letters}
+    after = dict(before)
+    second_looks = []
+    for record, result in final:
+        entry = gradebook.letter_of(result["mark"], letters)
+        better = entry
+        other = gradebook.second_look_mark(result, course.scheme) if entry["second_look"] else None
+        if other is not None:
+            candidate = gradebook.letter_of(other, letters)
+            if candidate["from"] > entry["from"]:
+                better = candidate
+            second_looks.append((record, result, other, entry, better))
+        before[entry["letter"]] += 1
+        after[better["letter"]] += 1
+
+    print(paint("Letter grades", "heading")
+          + paint("  (marks rounded up to a whole percent)", "dim"))
+    print(paint(f"  {'':<4}{'range':<8}{'n':>4}{'share':>8}{'after second look':>20}", "heading"))
+    highest = 100
+    for entry in letters:
+        count = before[entry["letter"]]
+        share = 100 * count / len(final)
+        reach = f"{entry['from']}-{highest}"
+        # Padded before painting, so the colour codes don't count towards the width.
+        changed = after[entry["letter"]] != count
+        print(f"  {entry['letter']:<4}{reach:<8}{count:>4}{percent(share):>8}"
+              + paint(f"{after[entry['letter']]:>20}", "yellow" if changed else "dim")
+              + "  " + "#" * round(share))
+        highest = entry["from"] - 1
+    print(f"  {'all':<12}{len(final):>4}\n")
+
+    if second_looks:
+        weights = ", ".join(f"{name} {entry['second_look']:g}%"
+                            for name, entry in course.scheme.items())
+        print(paint("Second look", "heading") + paint(f"  ({weights})", "dim"))
+        parts = "".join(f"{name[:10]:>12}" for name in course.scheme)
+        print(paint(f"  {'name':<30}{'section':<8}{parts}{'mark':>8}{'second':>8}  letter", "heading"))
+        # Whoever gains most comes first.
+        second_looks.sort(key=lambda row: row[1]["mark"] - row[2])
+        for record, result, other, entry, better in second_looks:
+            values = "".join(f"{percent(result['categories'][name]['value']):>12}"
+                             for name in course.scheme)
+            line = (f"  {record['name'][:29]:<30}{record['section']:<8}{values}"
+                    f"{percent(result['mark']):>8}{percent(other):>8}  ")
+            if better is entry:
+                print(paint(line + f"{entry['letter']}, no change", "dim"))
+            else:
+                print(line + paint(f"{entry['letter']} -> {better['letter']}", "green"))
+        print()
+
+    if waiting:
+        print(paint(f"No letter yet: {len(waiting)} with no exam mark, or another part missing", "yellow"))
+        for record in sorted(waiting, key=lambda r: r["name"]):
+            print(paint(f"  {record['name']}, {record['section']}, {record['id']}", "yellow"))
+        print()
+
+
 def run_class(course, section):
     if not course.graded:
         die("there are no grades to summarise. See student-record --check.")
@@ -1279,15 +1351,7 @@ def run_class(course, section):
             print(f"  {undetermined} with homework left out: their better track is not due yet")
         print()
 
-    if not section:
-        print(paint(f"  {'section':<8}{'day':<7}{'who':<6}{'n':>4}{'mark':>8}", "heading"))
-        for code, info in course.sections.items():
-            marks = [s["mark"] for r, s in standings
-                     if r["section"] == code and s["mark"] is not None]
-            average = gradebook.mean(marks)
-            print(f"  {code:<8}{info['day']:<7}{info['instructor']:<6}{len(marks):>4}"
-                  + shade(f"{percent(average):>8}", average))
-        print()
+    print_letters(course, standings, gradebook.read_letter_grades())
 
     for line in course.source_lines():
         print(paint(line, "dim"))
