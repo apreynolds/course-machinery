@@ -613,9 +613,17 @@ EXPORT_TIME_FORMAT = "%Y-%m-%d_%I_%M %p"
 # The suffix that overrides it. The asterisks are literal in the export, hence
 # the escaping; the trailing $ anchors it so a student whose name somehow
 # contained the phrase mid-string would not be silently truncated.
+#
+# THE SEPARATORS VARY, as they do in the filename: 26f exports came with both
+# MATH*1003*FR14A and MATH*1003-FR14A, consistently within any one file.
 CROSSLIST_RE = re.compile(
-    rf"\s+cross-listed as MATH\*{COURSE_NUMBER}\*([A-Z0-9]+)\s*$"
+    rf"\s+cross-listed as MATH[*_-]{COURSE_NUMBER}[*_-]([A-Z0-9]+)\s*$"
 )
+
+# A cross-listing in some other wording. Looked for only in a name the pattern
+# above did not match, where it means the student is about to be put in the
+# filename's section by mistake, so read_class_list warns.
+CROSSLIST_LOOSE_RE = re.compile(r"cross-?\s*listed|\bMATH\W*\d", re.IGNORECASE)
 
 # The mark of a student who has left the section. NOT ANCHORED, unlike the suffix
 # above, so it is found on either side of a cross-listing; it is removed first, so
@@ -727,7 +735,11 @@ def read_class_list(path, nominal_section):
     THE EMAIL COLUMN IS FOUND BY LOOKING FOR "mail" IN ITS NAME, not by an exact
     name, because nothing else here reads it and it should not be able to stop
     anything else that reads this file. A list without one gives empty emails.
+
+    A CROSS-LISTING THAT CAN'T BE READ IS WARNED ABOUT, once per file with a count.
+    Those students still go in the filename's section, there being no better guess.
     """
+    unread = 0
     # utf-8-sig: the export carries a byte-order mark, which would otherwise
     # ride along on the first column name and break the DictReader lookup.
     with path.open(encoding="utf-8-sig", newline="") as handle:
@@ -751,6 +763,8 @@ def read_class_list(path, nominal_section):
                 name = name[: suffix.start()].strip()
             else:
                 section = nominal_section
+                if CROSSLIST_LOOSE_RE.search(name):
+                    unread += 1
 
             yield {
                 "name": name,
@@ -759,6 +773,14 @@ def read_class_list(path, nominal_section):
                 "section": section,
                 "dropped": drop_mark.group(1) if drop_mark else None,
             }
+
+    if unread:
+        warn(
+            f"{path.name}: {unread} students have a cross-listing in a form this "
+            f"script doesn't know, so they were all put in {nominal_section}. "
+            f"Their sections are probably wrong: CROSSLIST_RE in courseadmin.py "
+            f"needs to learn the new form."
+        )
 
 
 def same_person(display_name, fold_last, fold_first):

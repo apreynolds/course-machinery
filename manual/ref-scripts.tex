@@ -239,6 +239,7 @@ That check compares timestamps, while latexmk compares contents, so a save that 
 Rebuilding is then a no-op --- latexmk reports \texttt{Nothing to do} --- and the warning stays, but the PDF is current.
 
 Instructors drop their class-list exports in the shared folder and delete nothing, and the script reads the newest export per instructor.
+It warns if an export gives students' sections in a form it can't read, because those students would otherwise all be counted in the section the file is named for.
 Once it has been told to carry on with those lists, it moves the exports they supersede into a \file{zzzzz/} subfolder, which it does not read.
 Nothing is deleted, so moving a file back out undoes it.
 A file it could not recognise stays in place, and so keeps earning its warning on every run.

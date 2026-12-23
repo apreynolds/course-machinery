@@ -83,6 +83,7 @@
 #   "Last, First"                                    -> the section NAMED IN THE
 #                                                       FILENAME
 #   "Last, First cross-listed as MATH*1003*FR02A"    -> FR02A
+#   "Last, First cross-listed as MATH*1003-FR02A"    -> FR02A, the same thing
 #
 # ("Cross-listed" is the registrar's word for it, not a real cross-listing.)
 #
