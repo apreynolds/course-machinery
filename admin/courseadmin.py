@@ -300,6 +300,7 @@ SAC_STUDENTS_RETIRED_CSV = SHARED_DIR / "sac-students.csv"
 PRINT_JOB_CSV = (DATA_DIR or SCRIPT_DIR) / "print-job.csv"
 ASSESSMENTS_CSV = (DATA_DIR or SCRIPT_DIR) / "assessments.csv"
 GRADING_SCHEME_CSV = (DATA_DIR or SCRIPT_DIR) / "grading-scheme.csv"
+LETTER_GRADES_CSV = (DATA_DIR or SCRIPT_DIR) / "letter-grades.csv"
 INSTRUCTORS_CSV = (DATA_DIR or SCRIPT_DIR) / "instructors.csv"
 
 # Settings that must be present in print-job.csv, and must be whole numbers.

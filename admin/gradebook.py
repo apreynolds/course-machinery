@@ -7,10 +7,14 @@
 # tests. So this is the only place the real scheme is calculated, and every step
 # is kept visible to the caller so a printed mark can be checked by hand.
 #
-# TWO FILES IN THE COURSE'S course-info/ DESCRIBE THE COURSE:
+# THESE FILES IN THE COURSE'S course-info/ DESCRIBE THE COURSE:
 #
 #   grading-scheme.csv   category,weight,rule -- one row per category
 #   assessments.csv      title,due-date,category,track,d2l-items -- one per assessment
+#   letter-grades.csv    letter,from,second-look -- optional; see FINAL LETTER GRADES
+#
+# grading-scheme.csv can have a fourth column, second-look-weight: the weights a
+# student whose letter is marked `yes' under second-look is tried again with.
 #
 # d2l-items names the gradebook items an assessment is recorded in, separated by
 # `|', and may be left empty when the only item has the assessment's own title.
@@ -48,12 +52,13 @@
 
 import csv
 import difflib
+import math
 import re
 import statistics
 from collections import OrderedDict
 from datetime import datetime
 
-from courseadmin import ASSESSMENTS_CSV, GRADING_SCHEME_CSV, die, warn
+from courseadmin import ASSESSMENTS_CSV, GRADING_SCHEME_CSV, LETTER_GRADES_CSV, die, warn
 
 EXEMPT = "exempt"
 
@@ -86,7 +91,10 @@ D2L_TIME_FORMAT = "%Y-%m-%d-%H-%M"
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 def read_grading_scheme(path=GRADING_SCHEME_CSV):
-    """grading-scheme.csv -> {category: {"weight": number, "rule": name}}, in order."""
+    """grading-scheme.csv -> {category: {"weight", "rule", "second_look"}}, in order.
+
+    `second_look' is the category's other weight, or None if the file gives none.
+    """
     scheme = OrderedDict()
     with path.open(encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
@@ -102,11 +110,23 @@ def read_grading_scheme(path=GRADING_SCHEME_CSV):
             except ValueError:
                 die(f"{path.name}: {category} has weight {row.get('weight')!r}, "
                     f"which is not a number.")
-            scheme[category] = {"weight": weight, "rule": rule}
+            text = (row.get("second-look-weight") or "").strip()
+            try:
+                second_look = float(text) if text else None
+            except ValueError:
+                die(f"{path.name}: {category} has second-look-weight {text!r}, "
+                    f"which is not a number.")
+            scheme[category] = {"weight": weight, "rule": rule, "second_look": second_look}
 
     total = sum(entry["weight"] for entry in scheme.values())
     if abs(total - 100) > 1e-9:
         warn(f"{path.name}: the weights add up to {total:g}, not 100.")
+    others = [entry["second_look"] for entry in scheme.values()]
+    if any(other is not None for other in others):
+        if None in others:
+            die(f"{path.name}: give every category a second-look-weight, or none of them.")
+        if abs(sum(others) - 100) > 1e-9:
+            die(f"{path.name}: the second-look weights add up to {sum(others):g}, not 100.")
     return scheme
 
 
@@ -513,6 +533,76 @@ def standing(grades, day, assessments, scheme, export_items, progress, as_of):
     due_weight = sum(r["weight"] for r in settled)
     mark = sum(r["value"] * r["weight"] for r in settled) / due_weight if due_weight else None
     return {"categories": categories, "mark": mark, "due_weight": due_weight}
+
+
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+#% FINAL LETTER GRADES
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+def read_letter_grades(path=LETTER_GRADES_CSV):
+    """letter-grades.csv -> [{"letter", "from", "second_look"}], best first.
+
+    An empty list if the file isn't there, since a course need not have one.
+    """
+    letters = []
+    if not path.is_file():
+        return letters
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            letter = (row.get("letter") or "").strip()
+            if not letter:
+                continue
+            try:
+                lowest = int(row.get("from") or "")
+            except ValueError:
+                die(f"{path.name}: {letter} starts from {row.get('from')!r}, "
+                    f"which is not a whole number.")
+            letters.append({
+                "letter": letter, "from": lowest,
+                "second_look": (row.get("second-look") or "").strip().casefold() == "yes",
+            })
+    letters.sort(key=lambda entry: entry["from"], reverse=True)
+    if not letters or letters[-1]["from"] != 0:
+        die(f"{path.name}: the lowest letter has to start from 0.")
+    return letters
+
+
+def round_up(mark):
+    """A mark rounded UP to a whole percent, so 49.1 is 50.
+
+    Rounded to 6 places first: floating-point arithmetic can turn an exact 50 into
+    50.000000000000007, which would otherwise become 51.
+    """
+    return math.ceil(round(mark, 6))
+
+
+def letter_of(mark, letters):
+    """The letter-grades entry for an unrounded mark."""
+    whole = round_up(mark)
+    return next(entry for entry in letters if whole >= entry["from"])
+
+
+def is_final(result):
+    """Has everything been counted, a final exam included?
+
+    A BLANK EXAM IS NOT FINAL, though the mark so far takes it as 0. The student may
+    have a deferred exam, so whoever submits the grades has to decide what it means.
+    """
+    return all(
+        category["value"] is not None
+        and not category["undetermined"]
+        and (category["rule"] != "single"
+             or all(e["status"] == "counted" for e in category["evaluations"]))
+        for category in result["categories"].values()
+    )
+
+
+def second_look_mark(result, scheme):
+    """The mark under the second-look weights, or None if the scheme has none."""
+    if any(entry["second_look"] is None for entry in scheme.values()):
+        return None
+    return sum(result["categories"][name]["value"] * entry["second_look"]
+               for name, entry in scheme.items()) / 100
 
 
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
